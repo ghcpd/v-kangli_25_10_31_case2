@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CollabDocs</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    textarea { width: 100%; height: 50vh; font-family: monospace; font-size: 14px; }
+    #status { margin-top: .5rem; font-size: .9rem; color: #555; }
+    #online { font-weight: bold; }
+  </style>
+</head>
+<body>
+  <h1>CollabDocs</h1>
+  <textarea id="editor" placeholder="Start typing..."></textarea>
+  <div id="status">Connecting...</div>
+  <script>
+    const editor = document.getElementById('editor');
+    const statusEl = document.getElementById('status');
+    let ws;
+    let debounceTimer = null;
+    let lastVersion = 0;
+    function connect() {
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+      ws.onopen = () => { statusEl.textContent = 'Connected. Online users: ?'; };
+      ws.onmessage = (ev) => {
+        try { const data = JSON.parse(ev.data); handleMessage(data); } catch (e) { console.error(e); }
+      };
+      ws.onclose = () => { statusEl.textContent = 'Disconnected. Reconnecting...'; setTimeout(connect, 1000); };
+      ws.onerror = () => { statusEl.textContent = 'Error occurred.'; };
+    }
+    function handleMessage(msg) {
+      if (msg.type === 'init') {
+        editor.value = msg.content;
+        lastVersion = msg.version;
+        statusEl.textContent = `Online users: ${msg.user_count}`;
+      } else if (msg.type === 'doc_update') {
+        // Avoid echo overwrite if same content
+        if (editor.value !== msg.content) {
+          editor.value = msg.content;
+        }
+        lastVersion = msg.version;
+        statusEl.textContent = `Online users: ${msg.user_count}`;
+      } else if (msg.type === 'presence') {
+        statusEl.textContent = `Online users: ${msg.user_count}`;
+      } else if (msg.type === 'error') {
+        console.warn('Server error:', msg.message);
+      }
+    }
+    editor.addEventListener('input', () => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const payload = { type: 'update', content: editor.value };
+        ws.send(JSON.stringify(payload));
+      }, 400);
+    });
+    connect();
+  </script>
+</body>
+</html>
