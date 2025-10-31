@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CollabDocs</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <main class="container">
+        <header class="header">
+            <h1>CollabDocs</h1>
+            <p class="tagline">Real-time collaborative text editing made simple.</p>
+        </header>
+        <section class="status-bar">
+            <span id="presence">Currently online: 0</span>
+            <span id="sync-status">Connecting...</span>
+        </section>
+        <section class="editor-wrapper">
+            <textarea id="editor" spellcheck="false" placeholder="Start typing to collaborate..."></textarea>
+        </section>
+    </main>
+    <script src="/static/app.js" type="module"></script>
+</body>
+</html>
