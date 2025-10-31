@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>CollabDocs</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f7f9fc;
+        --panel: #ffffffcc;
+        --border: #d0d7de;
+        --accent: #2563eb;
+        --text: #111827;
+      }
+
+      body {
+        font-family: "Segoe UI", sans-serif;
+        background: var(--bg);
+        margin: 0;
+        padding: 2rem;
+        color: var(--text);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+      }
+
+      h1 {
+        margin: 0 0 1rem 0;
+        font-size: 2rem;
+        text-align: center;
+      }
+
+      .container {
+        width: min(960px, 100%);
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 1.5rem;
+        box-shadow: 0 20px 25px -15px rgba(15, 23, 42, 0.25);
+        backdrop-filter: blur(6px);
+      }
+
+      #status {
+        font-weight: 600;
+        margin-bottom: 0.75rem;
+        color: var(--accent);
+      }
+
+      #editor {
+        width: 100%;
+        height: 60vh;
+        font-size: 1rem;
+        line-height: 1.6;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1rem;
+        box-sizing: border-box;
+        resize: vertical;
+        transition: border 0.2s ease, box-shadow 0.2s ease;
+      }
+
+      #editor:focus {
+        outline: none;
+        border-color: var(--accent);
+        box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
+      }
+
+      #connection {
+        margin-top: 0.75rem;
+        font-size: 0.9rem;
+        color: #6b7280;
+      }
+
+      @media (max-width: 640px) {
+        body {
+          padding: 1rem;
+        }
+
+        #editor {
+          height: 50vh;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>CollabDocs</h1>
+      <div id="status">Currently online: 0</div>
+      <textarea id="editor" placeholder="Start typing with your collaborators..."></textarea>
+      <div id="connection">Connecting…</div>
+    </div>
+
+    <script>
+      const textArea = document.getElementById("editor");
+      const presence = document.getElementById("status");
+      const connectionStatus = document.getElementById("connection");
+      const DEBOUNCE_MS = 400;
+
+      let socket;
+      let latestKnownText = "";
+      let debouncedSend;
+      let reconnectTimer = null;
+
+      function setPresence(count) {
+        presence.textContent = `Currently online: ${count}`;
+      }
+
+      function updateConnection(message) {
+        connectionStatus.textContent = message;
+      }
+
+      function debounce(fn, wait) {
+        let timer;
+        return function (...args) {
+          if (timer) {
+            clearTimeout(timer);
+          }
+          timer = setTimeout(() => fn.apply(this, args), wait);
+        };
+      }
+
+      function sendUpdate() {
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+          return;
+        }
+        const text = textArea.value;
+        latestKnownText = text;
+        socket.send(JSON.stringify({ text }));
+      }
+
+      debouncedSend = debounce(sendUpdate, DEBOUNCE_MS);
+
+      textArea.addEventListener("input", () => {
+        debouncedSend();
+      });
+
+      function handleMessage(event) {
+        try {
+          const message = JSON.parse(event.data);
+          if (typeof message.online === "number") {
+            setPresence(message.online);
+          }
+          if (typeof message.text === "string") {
+            if (message.text !== latestKnownText) {
+              const wasFocused = document.activeElement === textArea;
+              const selectionStart = textArea.selectionStart;
+              const selectionEnd = textArea.selectionEnd;
+              const scrollTop = textArea.scrollTop;
+
+              latestKnownText = message.text;
+              textArea.value = message.text;
+
+              if (wasFocused) {
+                const clampedStart = Math.min(selectionStart, message.text.length);
+                const clampedEnd = Math.min(selectionEnd, message.text.length);
+                textArea.selectionStart = clampedStart;
+                textArea.selectionEnd = clampedEnd;
+              }
+              textArea.scrollTop = scrollTop;
+            }
+          }
+        } catch (error) {
+          console.error("Failed to process message", error);
+        }
+      }
+
+      function setupSocket() {
+        const protocol = window.location.protocol === "https:" ? "wss" : "ws";
+        socket = new WebSocket(`${protocol}://${window.location.host}/ws`);
+
+        socket.addEventListener("open", () => {
+          updateConnection("Connected");
+          if (reconnectTimer) {
+            clearTimeout(reconnectTimer);
+            reconnectTimer = null;
+          }
+        });
+
+        socket.addEventListener("message", handleMessage);
+
+        socket.addEventListener("close", () => {
+          updateConnection("Disconnected. Reconnecting…");
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              setupSocket();
+            }, 1000);
+          }
+        });
+
+        socket.addEventListener("error", () => {
+          socket.close();
+        });
+      }
+
+      setupSocket();
+    </script>
+  </body>
+</html>
