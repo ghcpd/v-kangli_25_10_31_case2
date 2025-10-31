@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CollabDocs Prototype</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>CollabDocs</h1>
+      <p class="tagline">Real-time collaborative editing prototype.</p>
+      <div id="presence" class="presence">Currently online: 0</div>
+      <textarea id="editor" placeholder="Start typing to collaborate..." rows="16"></textarea>
+      <section class="status">
+        <span id="status-indicator" class="status-indicator offline"></span>
+        <span id="status-text">Disconnected</span>
+      </section>
+    </main>
+    <script src="/static/app.js" type="module"></script>
+  </body>
+</html>
