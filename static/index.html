@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CollabDocs - Real-time Collaborative Editor</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 900px;
+            width: 100%;
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            font-weight: 600;
+        }
+
+        .status-bar {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.2);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 14px;
+        }
+
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ff6b6b;
+            animation: pulse 2s infinite;
+        }
+
+        .status-dot.connected {
+            background: #51cf66;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .editor-container {
+            padding: 30px;
+        }
+
+        .editor-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #f1f3f5;
+        }
+
+        .editor-info {
+            font-size: 14px;
+            color: #868e96;
+        }
+
+        .user-count {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: #495057;
+            font-weight: 500;
+        }
+
+        .user-icon {
+            font-size: 18px;
+        }
+
+        #editor {
+            width: 100%;
+            min-height: 400px;
+            padding: 20px;
+            border: 2px solid #e9ecef;
+            border-radius: 8px;
+            font-size: 16px;
+            line-height: 1.6;
+            font-family: 'Courier New', monospace;
+            resize: vertical;
+            transition: border-color 0.3s;
+        }
+
+        #editor:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+        }
+
+        .footer {
+            padding: 15px 30px;
+            background: #f8f9fa;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+            color: #868e96;
+        }
+
+        .version-info {
+            display: flex;
+            gap: 15px;
+        }
+
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: white;
+            padding: 15px 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            display: none;
+            animation: slideIn 0.3s ease-out;
+            z-index: 1000;
+        }
+
+        .notification.show {
+            display: block;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateX(400px);
+                opacity: 0;
+            }
+            to {
+                transform: translateX(0);
+                opacity: 1;
+            }
+        }
+
+        .notification.success {
+            border-left: 4px solid #51cf66;
+        }
+
+        .notification.error {
+            border-left: 4px solid #ff6b6b;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📝 CollabDocs</h1>
+            <div class="status-bar">
+                <div class="status-indicator">
+                    <span class="status-dot" id="statusDot"></span>
+                    <span id="statusText">Connecting...</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="editor-container">
+            <div class="editor-header">
+                <div class="editor-info">
+                    Start typing to collaborate in real-time
+                </div>
+                <div class="user-count">
+                    <span class="user-icon">👥</span>
+                    <span id="userCount">Currently online: 0</span>
+                </div>
+            </div>
+            <textarea id="editor" placeholder="Start typing your document here..."></textarea>
+        </div>
+
+        <div class="footer">
+            <div class="version-info">
+                <span>Version: <strong id="docVersion">0</strong></span>
+                <span>Last sync: <strong id="lastSync">Never</strong></span>
+            </div>
+            <div>
+                CollabDocs v1.0.0 | Powered by WebSocket
+            </div>
+        </div>
+    </div>
+
+    <div class="notification" id="notification"></div>
+
+    <script>
+        // CollabDocs Client-side JavaScript
+        class CollabDocsClient {
+            constructor() {
+                this.ws = null;
+                this.editor = document.getElementById('editor');
+                this.statusDot = document.getElementById('statusDot');
+                this.statusText = document.getElementById('statusText');
+                this.userCountElement = document.getElementById('userCount');
+                this.docVersionElement = document.getElementById('docVersion');
+                this.lastSyncElement = document.getElementById('lastSync');
+                
+                // Debounce settings (400ms as per requirements)
+                this.debounceTimeout = null;
+                this.debounceDelay = 400;
+                
+                // Track if we're updating from remote
+                this.isRemoteUpdate = false;
+                
+                this.init();
+            }
+
+            init() {
+                this.connect();
+                this.setupEditor();
+            }
+
+            connect() {
+                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const wsUrl = `${protocol}//${window.location.host}/ws`;
+                
+                this.ws = new WebSocket(wsUrl);
+                
+                this.ws.onopen = () => {
+                    this.updateStatus('connected', 'Connected');
+                    this.showNotification('Connected to CollabDocs', 'success');
+                };
+                
+                this.ws.onmessage = (event) => {
+                    this.handleMessage(JSON.parse(event.data));
+                };
+                
+                this.ws.onerror = (error) => {
+                    console.error('WebSocket error:', error);
+                    this.updateStatus('disconnected', 'Error');
+                    this.showNotification('Connection error occurred', 'error');
+                };
+                
+                this.ws.onclose = () => {
+                    this.updateStatus('disconnected', 'Disconnected');
+                    this.showNotification('Disconnected. Reconnecting...', 'error');
+                    
+                    // Attempt to reconnect after 3 seconds
+                    setTimeout(() => this.connect(), 3000);
+                };
+            }
+
+            setupEditor() {
+                this.editor.addEventListener('input', () => {
+                    if (!this.isRemoteUpdate) {
+                        this.debouncedSend();
+                    }
+                });
+            }
+
+            debouncedSend() {
+                // Clear existing timeout
+                if (this.debounceTimeout) {
+                    clearTimeout(this.debounceTimeout);
+                }
+                
+                // Set new timeout (400ms debounce)
+                this.debounceTimeout = setTimeout(() => {
+                    this.sendUpdate();
+                }, this.debounceDelay);
+            }
+
+            sendUpdate() {
+                if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                    const message = {
+                        type: 'update',
+                        content: this.editor.value,
+                        timestamp: new Date().toISOString()
+                    };
+                    this.ws.send(JSON.stringify(message));
+                }
+            }
+
+            handleMessage(data) {
+                switch (data.type) {
+                    case 'sync':
+                        // Initial sync - load document content
+                        this.isRemoteUpdate = true;
+                        this.editor.value = data.content;
+                        this.docVersionElement.textContent = data.version;
+                        this.updateUserCount(data.user_count);
+                        this.updateLastSync();
+                        this.isRemoteUpdate = false;
+                        break;
+                    
+                    case 'update':
+                        // Remote update - update editor content
+                        const cursorPosition = this.editor.selectionStart;
+                        const contentLength = this.editor.value.length;
+                        
+                        this.isRemoteUpdate = true;
+                        this.editor.value = data.content;
+                        
+                        // Restore cursor position (approximate)
+                        if (document.activeElement === this.editor) {
+                            const newLength = this.editor.value.length;
+                            const newPosition = cursorPosition + (newLength - contentLength);
+                            this.editor.setSelectionRange(newPosition, newPosition);
+                        }
+                        
+                        this.docVersionElement.textContent = data.version;
+                        this.updateUserCount(data.user_count);
+                        this.updateLastSync();
+                        this.isRemoteUpdate = false;
+                        break;
+                    
+                    case 'ack':
+                        // Acknowledgment from server
+                        this.docVersionElement.textContent = data.version;
+                        this.updateUserCount(data.user_count);
+                        this.updateLastSync();
+                        break;
+                    
+                    case 'user_count':
+                        // User count update
+                        this.updateUserCount(data.count);
+                        break;
+                    
+                    case 'pong':
+                        // Response to ping
+                        this.updateUserCount(data.user_count);
+                        break;
+                }
+            }
+
+            updateStatus(status, text) {
+                this.statusText.textContent = text;
+                this.statusDot.className = 'status-dot';
+                if (status === 'connected') {
+                    this.statusDot.classList.add('connected');
+                }
+            }
+
+            updateUserCount(count) {
+                this.userCountElement.textContent = `Currently online: ${count}`;
+            }
+
+            updateLastSync() {
+                const now = new Date();
+                const timeString = now.toLocaleTimeString();
+                this.lastSyncElement.textContent = timeString;
+            }
+
+            showNotification(message, type) {
+                const notification = document.getElementById('notification');
+                notification.textContent = message;
+                notification.className = `notification ${type} show`;
+                
+                setTimeout(() => {
+                    notification.classList.remove('show');
+                }, 3000);
+            }
+        }
+
+        // Initialize the application
+        const client = new CollabDocsClient();
+    </script>
+</body>
+</html>
